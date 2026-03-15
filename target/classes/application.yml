@@ -1,0 +1,43 @@
+spring:
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/urlshortener}
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    timeout: 2000ms
+    lettuce:
+      pool:
+        max-active: 8
+        max-idle: 8
+        min-idle: 0
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:your-256-bit-secret-key-change-in-production-environment}
+    expiration: 86400000
+  base-url: ${BASE_URL:http://localhost:8080}
+
+cache:
+  ttl:
+    url: 3600000
+    analytics: 300000
+
+ratelimit:
+  requests: 20
+  window: 60
+
+logging:
+  level:
+    com.urlshortener: INFO
+    org.springframework.web: DEBUG
+    org.springframework.security: DEBUG
+
+server:
+  port: 8080
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
