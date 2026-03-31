@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>URL Shortener</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+    <div class="container">
+        <h1>URL Shortener</h1>
+        <p class="subtitle">Paste a long URL and get a short one instantly.</p>
+
+        <form id="shorten-form">
+            <div class="input-group">
+                <input
+                    type="url"
+                    id="url-input"
+                    placeholder="https://example.com/very/long/url"
+                    required
+                    maxlength="2048"
+                    aria-label="Original URL"
+                />
+                <input
+                    type="text"
+                    id="alias-input"
+                    placeholder="Custom alias (optional)"
+                    maxlength="10"
+                    pattern="[a-zA-Z0-9]{4,10}"
+                    aria-label="Custom alias"
+                />
+            </div>
+            <button type="submit" id="submit-btn">Shorten</button>
+        </form>
+
+        <div id="result-section" class="result-section hidden" aria-live="polite">
+            <div class="result-card">
+                <div class="result-row">
+                    <span class="label">Short URL</span>
+                    <div class="copy-row">
+                        <input type="text" id="short-url-output" readonly aria-label="Short URL" />
+                        <button id="copy-btn" type="button" aria-label="Copy short URL">Copy</button>
+                    </div>
+                </div>
+                <div class="result-row">
+                    <span class="label">Original URL</span>
+                    <span id="original-url-output" class="original-url"></span>
+                </div>
+                <div class="result-row">
+                    <span class="label">Status</span>
+                    <span class="status-badge">Active</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="alert" aria-live="assertive"></div>
+
+    <script src="script.js"></script>
+</body>
+</html>
