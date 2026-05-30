@@ -1,109 +1,80 @@
 package com.urlshortener.controller;
 
-import com.urlshortener.dto.ShortenRequest;
-import com.urlshortener.dto.UrlResponse;
 import com.urlshortener.service.UrlService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import javax.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URI;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/urls")
-@SecurityRequirement(name = "bearerAuth")
+@RequestMapping
+@CrossOrigin(origins = "*")
 public class UrlController {
-    
-    @Autowired
-    private UrlService urlService;
-    
-    @PostMapping("/shorten")
-    @Operation(summary = "Create a short URL", description = "Creates a short URL from a long URL")
-    @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "Short URL created successfully"),
-        @ApiResponse(responseCode = "400", description = "Invalid input"),
-        @ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @ApiResponse(responseCode = "409", description = "Custom alias already taken")
-    })
-    public ResponseEntity<UrlResponse> shortenUrl(
-            @Valid @RequestBody ShortenRequest request,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        
-        UrlResponse response = urlService.shortenUrl(request, userDetails.getUsername());
-        return ResponseEntity.ok(response);
+
+    private final UrlService urlService;
+
+    public UrlController(UrlService urlService) {
+        this.urlService = urlService;
     }
-    
-    @GetMapping
-    @Operation(summary = "Get user URLs", description = "Returns all URLs created by the authenticated user")
-    @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "URLs retrieved successfully"),
-        @ApiResponse(responseCode = "401", description = "Unauthorized")
-    })
-    public ResponseEntity<Page<UrlResponse>> getUserUrls(
-            @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") int page,
-            @Parameter(description = "Page size") @RequestParam(defaultValue = "10") int size,
-            @Parameter(description = "Filter by active status") @RequestParam(required = false) Boolean active,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        
-        Page<UrlResponse> urls = urlService.getUserUrls(userDetails.getUsername(), page, size, active);
-        return ResponseEntity.ok(urls);
+
+    @PostMapping("/api/shorten")
+    public ResponseEntity<Map<String, String>> shortenUrl(@RequestBody Map<String, String> request) {
+        String originalUrl = normalizeUrl(request == null ? null : request.get("url"));
+        if (originalUrl == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Please enter a valid http or https URL"));
+        }
+
+        String shortUrl = urlService.shortenUrl(originalUrl);
+        return ResponseEntity.ok(Map.of(
+                "shortUrl", shortUrl,
+                "originalUrl", originalUrl
+        ));
     }
-    
-    @GetMapping("/{shortCode}")
-    @Operation(summary = "Get URL details", description = "Returns detailed information about a specific URL")
-    @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "URL details retrieved"),
-        @ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @ApiResponse(responseCode = "403", description = "Access denied"),
-        @ApiResponse(responseCode = "404", description = "URL not found")
-    })
-    public ResponseEntity<UrlResponse> getUrlByShortCode(
-            @Parameter(description = "Short code or custom alias") @PathVariable String shortCode,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        
-        UrlResponse response = urlService.getUrlByShortCode(shortCode, userDetails.getUsername());
-        return ResponseEntity.ok(response);
+
+    @GetMapping("/r/{shortCode}")
+    public ResponseEntity<Void> redirect(@PathVariable String shortCode) {
+        String originalUrl = urlService.getOriginalUrl(shortCode);
+        if (originalUrl == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(originalUrl))
+                .build();
     }
-    
-    @DeleteMapping("/{shortCode}")
-    @Operation(summary = "Delete URL", description = "Permanently deletes a URL (owner or admin only)")
-    @ApiResponses(value = {
-        @ApiResponse(responseCode = "204", description = "URL deleted successfully"),
-        @ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @ApiResponse(responseCode = "403", description = "Access denied"),
-        @ApiResponse(responseCode = "404", description = "URL not found")
-    })
-    public ResponseEntity<Void> deleteUrl(
-            @Parameter(description = "Short code or custom alias") @PathVariable String shortCode,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        
-        urlService.deleteUrl(shortCode, userDetails.getUsername());
-        return ResponseEntity.noContent().build();
-    }
-    
-    @PatchMapping("/{shortCode}/deactivate")
-    @Operation(summary = "Deactivate URL", description = "Deactivates a URL (owner or admin only)")
-    @ApiResponses(value = {
-        @ApiResponse(responseCode = "200", description = "URL deactivated successfully"),
-        @ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @ApiResponse(responseCode = "403", description = "Access denied"),
-        @ApiResponse(responseCode = "404", description = "URL not found")
-    })
-    public ResponseEntity<Map<String, String>> deactivateUrl(
-            @Parameter(description = "Short code or custom alias") @PathVariable String shortCode,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        
-        urlService.deactivateUrl(shortCode, userDetails.getUsername());
-        Map<String, String> response = Map.of("message", "URL deactivated successfully");
-        return ResponseEntity.ok(response);
+
+    private String normalizeUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            return null;
+        }
+
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+
+            if (scheme == null || host == null) {
+                return null;
+            }
+
+            String normalizedScheme = scheme.toLowerCase(Locale.ROOT);
+            if (!normalizedScheme.equals("http") && !normalizedScheme.equals("https")) {
+                return null;
+            }
+
+            return uri.toString();
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 }

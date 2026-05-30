@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>URL Shortener</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <main class="app">
+        <section class="panel">
+            <div class="heading">
+                <p class="eyebrow">In-memory short links</p>
+                <h1>URL Shortener</h1>
+                <p class="subtitle">Create a short redirect link for any public http or https URL.</p>
+            </div>
+
+            <form id="shortenForm" class="form">
+                <label for="originalUrl">Original URL</label>
+                <div class="input-row">
+                    <input
+                        id="originalUrl"
+                        name="url"
+                        type="url"
+                        placeholder="https://example.com/article"
+                        autocomplete="url"
+                        required
+                    >
+                    <button id="submitButton" type="submit">Shorten</button>
+                </div>
+            </form>
+
+            <div id="result" class="result" hidden>
+                <label for="shortUrl">Short URL</label>
+                <div class="input-row">
+                    <input id="shortUrl" type="text" readonly>
+                    <button id="copyButton" type="button">Copy</button>
+                </div>
+                <p id="originalUrlResult" class="original-url"></p>
+            </div>
+
+            <p id="message" class="message" role="status" aria-live="polite"></p>
+        </section>
+    </main>
+
+    <script src="/script.js"></script>
+</body>
+</html>
