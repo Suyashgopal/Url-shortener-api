@@ -1,72 +1,130 @@
 package com.urlshortener.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.urlshortener.exception.DuplicateAliasException;
+import com.urlshortener.service.ClickTrackingService;
+import com.urlshortener.service.UrlService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.net.URI;
+import java.util.Map;
 
-import static org.hamcrest.Matchers.matchesPattern;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@TestPropertySource(properties = "app.base-url=http://short.test")
+@ExtendWith(MockitoExtension.class)
 class UrlControllerTest {
 
-    @Autowired
+    @Mock
+    private UrlService urlService;
+
+    @Mock
+    private ClickTrackingService clickTrackingService;
+
     private MockMvc mockMvc;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    @BeforeEach
+    void setUp() {
+        UrlController controller = new UrlController(urlService, clickTrackingService);
+        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    }
+
+    private String json(Map<String, String> body) throws Exception {
+        return objectMapper.writeValueAsString(body);
+    }
 
     @Test
-    void shortensAndRedirectsAValidUrl() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/shorten")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"url\":\" https://example.com/docs \"}"))
+    void shortenReturnsShortUrl() throws Exception {
+        when(urlService.shortenUrl(eq("https://example.com"), any()))
+                .thenReturn("http://localhost:8080/abc123");
+
+        mockMvc.perform(post("/shorten")
+                        .contentType("application/json")
+                        .content(json(Map.of("url", "https://example.com"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.originalUrl").value("https://example.com/docs"))
-                .andExpect(jsonPath("$.shortUrl").value(matchesPattern("http://short\\.test/r/[0-9A-Za-z]{6}")))
-                .andReturn();
+                .andExpect(jsonPath("$.shortUrl").value("http://localhost:8080/abc123"))
+                .andExpect(jsonPath("$.originalUrl").value("https://example.com"));
+    }
 
-        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
-        String redirectPath = URI.create(response.get("shortUrl").asText()).getPath();
+    @Test
+    void shortenRejectsMissingUrl() throws Exception {
+        mockMvc.perform(post("/shorten")
+                        .contentType("application/json")
+                        .content(json(Map.of("alias", "myAlias"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("URL is required"));
+    }
 
-        mockMvc.perform(get(redirectPath))
+    @Test
+    void shortenReturnsConflictForDuplicateAlias() throws Exception {
+        when(urlService.shortenUrl(anyString(), eq("taken")))
+                .thenThrow(new DuplicateAliasException("Alias already taken"));
+
+        mockMvc.perform(post("/shorten")
+                        .contentType("application/json")
+                        .content(json(Map.of("url", "https://example.com", "alias", "taken"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("Alias already taken"));
+    }
+
+    @Test
+    void shortenReturnsBadRequestForInvalidUrl() throws Exception {
+        when(urlService.shortenUrl(anyString(), any()))
+                .thenThrow(new IllegalArgumentException("Please enter a valid URL starting with http:// or https://"));
+
+        mockMvc.perform(post("/shorten")
+                        .contentType("application/json")
+                        .content(json(Map.of("url", "ftp://example.com"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").exists());
+    }
+
+    @Test
+    void redirectReturnsFoundWithLocation() throws Exception {
+        when(urlService.getOriginalUrl("abc123")).thenReturn("https://example.com");
+
+        mockMvc.perform(get("/abc123"))
                 .andExpect(status().isFound())
-                .andExpect(header().string("Location", "https://example.com/docs"));
+                .andExpect(header().string("Location", "https://example.com"));
+
+        verify(clickTrackingService).trackClick(eq("abc123"), anyString());
+        verify(urlService).incrementClickCount("abc123");
     }
 
     @Test
-    void rejectsMissingOrUnsupportedUrls() throws Exception {
-        mockMvc.perform(post("/api/shorten")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("Please enter a valid http or https URL"));
+    void redirectReturnsNotFoundForUnknownCode() throws Exception {
+        when(urlService.getOriginalUrl("missing")).thenReturn(null);
 
-        mockMvc.perform(post("/api/shorten")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"url\":\"ftp://example.com\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("Please enter a valid http or https URL"));
+        mockMvc.perform(get("/missing"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Short URL not found"));
     }
 
     @Test
-    void returnsNotFoundForUnknownShortCodes() throws Exception {
-        mockMvc.perform(get("/r/missing"))
-                .andExpect(status().isNotFound());
+    void redirectRejectsInvalidShortCodeFormat() throws Exception {
+        mockMvc.perform(get("/ab"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Invalid short code format"));
+    }
+
+    @Test
+    void infoReturnsRunningStatus() throws Exception {
+        mockMvc.perform(get("/info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("running"));
     }
 }
